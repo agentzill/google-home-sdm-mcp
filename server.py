@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ REQUIRED_ENV_VARS = (
     "SDM_CLIENT_SECRET",
     "SDM_REFRESH_TOKEN",
 )
+_DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9_.=-]+$")
 
 mcp = MCPServer("google-home-sdm")
 
@@ -79,7 +81,10 @@ class SDMClient:
         payload = response.json()
         token = payload.get("access_token")
         if not token:
-            raise ToolError(f"OAuth token response did not include access_token: {payload}")
+            keys = sorted(payload.keys()) if isinstance(payload, dict) else []
+            raise ToolError(
+                f"OAuth token response did not include access_token (keys present: {keys})."
+            )
 
         expires_in = int(payload.get("expires_in", 3600))
         self._access_token = token
@@ -121,10 +126,23 @@ class SDMClient:
 
     def normalize_device_path(self, device_id: str) -> str:
         cfg = self._get_config()
+        project_id = cfg["SDM_PROJECT_ID"]
         cleaned = device_id.strip().lstrip("/")
+        prefix = f"enterprises/{project_id}/devices/"
+
         if cleaned.startswith("enterprises/"):
-            return cleaned
-        return f"enterprises/{cfg['SDM_PROJECT_ID']}/devices/{cleaned}"
+            if not cleaned.startswith(prefix):
+                raise ToolError(
+                    "Invalid device resource path: must match the configured SDM_PROJECT_ID."
+                )
+            short_id = cleaned[len(prefix) :]
+        else:
+            short_id = cleaned
+
+        if not short_id or ".." in short_id or not _DEVICE_ID_RE.match(short_id):
+            raise ToolError(f"Invalid device_id format: {device_id!r}")
+
+        return f"{prefix}{short_id}"
 
     def project_prefix(self) -> str:
         cfg = self._get_config()

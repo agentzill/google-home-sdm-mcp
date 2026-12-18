@@ -61,6 +61,18 @@ class SDMClientTests(unittest.IsolatedAsyncioTestCase):
                 "enterprises/proj-1234/devices/dev-abc",
             )
 
+    def test_normalize_device_path_rejects_traversal_and_cross_project(self) -> None:
+        with patch.dict(os.environ, TEST_ENV, clear=True):
+            for bad in (
+                "",
+                "../structures",
+                "dev-abc?foo=bar",
+                "dev-abc/extra",
+                "enterprises/other-proj/devices/dev-abc",
+            ):
+                with self.assertRaises(ToolError):
+                    self.client.normalize_device_path(bad)
+
     async def test_token_caching_and_401_retry(self) -> None:
         token_calls = [
             _mock_response(200, {"access_token": "tok-1", "expires_in": 3600}),
